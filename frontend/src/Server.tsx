@@ -405,7 +405,7 @@ function OptionRow({ s, v, edited, set }: { s: WorldOption; v: any; edited?: boo
             step={s.type === "float" ? 0.1 : 1}
             min={s.min}
             max={s.max ?? undefined}
-            value={v}
+            value={s.type === "float" && typeof v === "number" ? +v.toFixed(4) : v}
             onChange={(e) => set(Number(e.target.value))}
           />
         )}
