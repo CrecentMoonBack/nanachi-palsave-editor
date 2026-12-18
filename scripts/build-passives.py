@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerates internal/paldata/data/passives.json.
+"""Regenerates data/passives.json.
 
 Maintainer tooling, run once per game update — not part of the build. The
 source is the same palworld-save-pal checkout the item and pal tables came
@@ -49,7 +49,7 @@ FILES = ("passive_skills.json", "l10n/ko/passive_skills.json", "l10n/en/passive_
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-DEST = os.path.join(ROOT, "internal", "paldata", "data", "passives.json")
+DEST = os.path.join(ROOT, "data", "passives.json")
 
 
 def load(path):

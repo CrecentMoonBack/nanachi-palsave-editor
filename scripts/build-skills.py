@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerates internal/paldata/data/skills.json — active (waza) skills.
+"""Regenerates data/skills.json — active (waza) skills.
 
 Maintainer tooling, run once per game update. Source is the same
 palworld-save-pal checkout the other tables came from (docs/THIRD_PARTY.md),
@@ -30,7 +30,7 @@ FILES = ("active_skills.json", "l10n/ko/active_skills.json", "l10n/en/active_ski
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-DEST = os.path.join(ROOT, "internal", "paldata", "data", "skills.json")
+DEST = os.path.join(ROOT, "data", "skills.json")
 
 
 def load(path):

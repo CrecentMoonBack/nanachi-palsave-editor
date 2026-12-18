@@ -1,0 +1,92 @@
+// The Rust side's command surface (src/app.rs), one function per method,
+// called positionally exactly as the old Wails bindings were.
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { main, paldata } from "./models";
+
+const call = <T>(method: string, args: unknown[]): Promise<T> => invoke<T>("call", { method, args });
+
+/** URL of a file in the user's local icon folder (served by the "icons" scheme). */
+export const iconUrl = (file: string) => convertFileSrc(file, "icons");
+
+export const AddPal = (arg1:string,arg2:string,arg3:number,arg4:number,arg5:Record<string, number>,arg6:Array<string>,arg7:boolean,arg8:string,arg9:string): Promise<string> => call("AddPal", [arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9]);
+export const ApplyPreset = (arg1:string,arg2:string): Promise<Array<main.PassiveInfo>> => call("ApplyPreset", [arg1, arg2]);
+export const ApplySkillPreset = (arg1:string,arg2:string): Promise<Array<main.SkillInfo>> => call("ApplySkillPreset", [arg1, arg2]);
+export const BaseCamps = (arg1:string): Promise<Array<main.CampInfo>> => call("BaseCamps", [arg1]);
+export const BasePals = (arg1:string): Promise<Array<main.PalInfo>> => call("BasePals", [arg1]);
+export const BaseStorages = (arg1:string): Promise<Array<main.StorageInfo>> => call("BaseStorages", [arg1]);
+export const DPSPals = (arg1:string): Promise<Array<main.PalInfo>> => call("DPSPals", [arg1]);
+export const DeletePal = (arg1:string): Promise<void> => call("DeletePal", [arg1]);
+export const DeletePreset = (arg1:string): Promise<void> => call("DeletePreset", [arg1]);
+export const DeleteSkillPreset = (arg1:string): Promise<void> => call("DeleteSkillPreset", [arg1]);
+export const GiveContainerItem = (arg1:string,arg2:string,arg3:number): Promise<number> => call("GiveContainerItem", [arg1, arg2, arg3]);
+export const GiveItem = (arg1:string,arg2:string,arg3:number): Promise<number> => call("GiveItem", [arg1, arg2, arg3]);
+export const HasDPS = (arg1:string): Promise<boolean> => call("HasDPS", [arg1]);
+export const Inventory = (arg1:string): Promise<Array<main.ItemInfo>> => call("Inventory", [arg1]);
+export const MovePalFromDPS = (arg1:string,arg2:string): Promise<void> => call("MovePalFromDPS", [arg1, arg2]);
+export const MovePalToDPS = (arg1:string,arg2:string): Promise<void> => call("MovePalToDPS", [arg1, arg2]);
+export const OpenSave = (arg1:string): Promise<main.SaveInfo> => call("OpenSave", [arg1]);
+export const PalSpecies = (arg1:string): Promise<Array<main.SpeciesSummary>> => call("PalSpecies", [arg1]);
+export const PalboxSpace = (arg1:string): Promise<number> => call("PalboxSpace", [arg1]);
+export const Pals = (arg1:string): Promise<Array<main.PalInfo>> => call("Pals", [arg1]);
+export const PickSaveFile = (): Promise<string> => call("PickSaveFile", []);
+export const PlayerDetail = (arg1:string): Promise<main.PlayerDetail> => call("PlayerDetail", [arg1]);
+export const Players = (): Promise<Array<main.PlayerInfo>> => call("Players", []);
+export const Presets = (): Promise<Array<main.PresetInfo>> => call("Presets", []);
+export const Relics = (arg1:string): Promise<Array<main.RelicInfo>> => call("Relics", [arg1]);
+export const SavePreset = (arg1:string,arg2:Array<string>): Promise<void> => call("SavePreset", [arg1, arg2]);
+export const SaveSkillPreset = (arg1:string,arg2:Array<string>): Promise<void> => call("SaveSkillPreset", [arg1, arg2]);
+export const SaveToDisk = (): Promise<main.SaveResult> => call("SaveToDisk", []);
+export const SearchItems = (arg1:string): Promise<Array<main.ItemChoice>> => call("SearchItems", [arg1]);
+export const SearchPals = (arg1:string): Promise<Array<main.PalChoice>> => call("SearchPals", [arg1]);
+export const SearchPassives = (arg1:string): Promise<Array<main.PassiveInfo>> => call("SearchPassives", [arg1]);
+export const SearchSkills = (arg1:string): Promise<Array<main.SkillInfo>> => call("SearchSkills", [arg1]);
+export const SetContainerItemCount = (arg1:string,arg2:string,arg3:number): Promise<void> => call("SetContainerItemCount", [arg1, arg2, arg3]);
+export const SetItemCount = (arg1:string,arg2:string,arg3:number): Promise<void> => call("SetItemCount", [arg1, arg2, arg3]);
+export const SetPalAlpha = (arg1:string,arg2:boolean): Promise<void> => call("SetPalAlpha", [arg1, arg2]);
+export const SetPalAwakening = (arg1:string,arg2:boolean): Promise<void> => call("SetPalAwakening", [arg1, arg2]);
+export const SetPalFriendship = (arg1:string,arg2:number): Promise<void> => call("SetPalFriendship", [arg1, arg2]);
+export const SetPalGender = (arg1:string,arg2:string): Promise<void> => call("SetPalGender", [arg1, arg2]);
+export const SetPalLevel = (arg1:string,arg2:number): Promise<void> => call("SetPalLevel", [arg1, arg2]);
+export const SetPalPassives = (arg1:string,arg2:Array<string>): Promise<void> => call("SetPalPassives", [arg1, arg2]);
+export const SetPalRank = (arg1:string,arg2:number): Promise<void> => call("SetPalRank", [arg1, arg2]);
+export const SetPalRankBonus = (arg1:string,arg2:string,arg3:number): Promise<void> => call("SetPalRankBonus", [arg1, arg2, arg3]);
+export const SetPalSkills = (arg1:string,arg2:Array<string>): Promise<void> => call("SetPalSkills", [arg1, arg2]);
+export const SetPalTalent = (arg1:string,arg2:string,arg3:number): Promise<void> => call("SetPalTalent", [arg1, arg2, arg3]);
+export const SetPalWorkSuitability = (arg1:string,arg2:string,arg3:number): Promise<void> => call("SetPalWorkSuitability", [arg1, arg2, arg3]);
+export const SetPlayerLevel = (arg1:string,arg2:number): Promise<void> => call("SetPlayerLevel", [arg1, arg2]);
+export const SetPlayerSlotCount = (arg1:string,arg2:number,arg3:number): Promise<void> => call("SetPlayerSlotCount", [arg1, arg2, arg3]);
+export const SetPlayerStat = (arg1:string,arg2:string,arg3:string,arg4:number): Promise<void> => call("SetPlayerStat", [arg1, arg2, arg3, arg4]);
+export const SetPlayerUnusedPoints = (arg1:string,arg2:number): Promise<void> => call("SetPlayerUnusedPoints", [arg1, arg2]);
+export const SetRelic = (arg1:string,arg2:string,arg3:number): Promise<void> => call("SetRelic", [arg1, arg2, arg3]);
+export const SetSlotCount = (arg1:string,arg2:number,arg3:number): Promise<void> => call("SetSlotCount", [arg1, arg2, arg3]);
+export const SkillPresets = (): Promise<Array<main.SkillPresetInfo>> => call("SkillPresets", []);
+export const Status = (): Promise<main.Status> => call("Status", []);
+export const WorkSuitabilityOptions = (): Promise<Array<paldata.WorkSuitability>> => call("WorkSuitabilityOptions", []);
+
+// --- tools (see Server.tsx) ---
+export type Illegal = { instanceId: string; name: string; level: number; problems: string[] };
+export type Tech = { id: string; name: string; levelCap: number; boss: boolean; cost: number; unlocked: boolean };
+export type Techs = { points: number; bossPoints: number; list: Tech[] };
+export type GuildMember = { uid: string; name: string; days: number; admin: boolean };
+export type Guild = { id: string; name: string; members: GuildMember[] };
+export type ForeignPal = { instanceId: string; owner: string; name: string; icon: string; level: number };
+export type WorldOption = { key: string; label: string; inGame: boolean; type: "int" | "float" | "bool" | "enum"; value: number | boolean | string; default: number | boolean | string | null; min: number; max: number | null; choices: { value: string; label: string }[] };
+export const IllegalPals = (uid: string): Promise<Illegal[]> => call("IllegalPals", [uid]);
+export const FixIllegalPals = (uid: string): Promise<number> => call("FixIllegalPals", [uid]);
+export const Technologies = (uid: string): Promise<Techs> => call("Technologies", [uid]);
+export const SetTechPoints = (uid: string, n: number, boss: number): Promise<void> => call("SetTechPoints", [uid, n, boss]);
+export const SetTech = (uid: string, ids: string[], on: boolean): Promise<void> => call("SetTech", [uid, ids, on]);
+export const ClonePal = (instance: string, n: number): Promise<number> => call("ClonePal", [instance, n]);
+export const RenamePlayer = (uid: string, name: string): Promise<void> => call("RenamePlayer", [uid, name]);
+export const DeletePlayer = (uid: string): Promise<void> => call("DeletePlayer", [uid]);
+export const Guilds = (): Promise<Guild[]> => call("Guilds", []);
+export const SetGuildAdmin = (guild: string, uid: string): Promise<void> => call("SetGuildAdmin", [guild, uid]);
+export const MoveToGuild = (uid: string, guild: string): Promise<void> => call("MoveToGuild", [uid, guild]);
+export const Diagnose = (): Promise<string[]> => call("Diagnose", []);
+export const ForeignPals = (path: string): Promise<ForeignPal[]> => call("ForeignPals", [path]);
+export const ImportPals = (uid: string, ids: string[]): Promise<number> => call("ImportPals", [uid, ids]);
+export const WorldOptions = (): Promise<{ exists: boolean; settings: WorldOption[] }> => call("WorldOptions", []);
+export const SetWorldOptions = (edits: Record<string, unknown>): Promise<void> => call("SetWorldOptions", [edits]);
+export const PickFolder = (): Promise<string> => call("PickFolder", []);
+export const ExtractIcons = (game: string): Promise<number> => call("ExtractIcons", [game]);
+export const FetchIcons = (): Promise<number> => call("FetchIcons", []);

@@ -4,10 +4,9 @@ PR 환영합니다. `main` 에는 직접 푸시할 수 없고, 포크 → PR 로
 
 ## 개발 환경
 
-윈도우 전용입니다. Oodle 바인딩이 `windows.NewLazyDLL` 기반이라 다른 OS로
-가려면 `internal/oodle` 에 빌드 태그를 나눠야 합니다.
+윈도우 전용입니다. 코덱이 `nanachi_ooz.dll` 을 동적 로드합니다.
 
-필요한 것: Go 1.23+, Node 20+, MinGW-w64 g++, [Wails](https://wails.io) v2
+필요한 것: Rust (stable), Node 20+, MinGW-w64 g++ (코덱 DLL 빌드용)
 
 ```bash
 bash scripts/setup.sh   # ooz 소스 클론 + 네이티브 코덱 빌드
@@ -30,7 +29,7 @@ bash build.sh           # 앱 + CLI 빌드
 ## 테스트
 
 ```bash
-go test ./...
+cargo test
 ```
 
 **대부분의 테스트는 실제 세이브 파일이 있어야 돌아갑니다.** 픽스처는 위 이유로
@@ -60,7 +59,7 @@ go test ./...
 - 커밋 메시지는 **무엇을 왜** 바꿨는지. 특히 알아내기 어려웠던 것(오프셋,
   포맷의 함정)은 다음 사람이 다시 헤매지 않게 적어주세요.
 - 한 PR은 한 가지만.
-- `go test ./...` 와 `gofmt` 통과.
+- `cargo test` 와 `cargo fmt --check` 통과.
 - 프론트엔드를 건드렸으면 `cd frontend && npx tsc --noEmit`.
 
 ## 라이선스

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "NanachiPalSaveEditor",
+  "version": "0.4.0",
+  "identifier": "io.github.crecentmoonback.nanachi-palsave-editor",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../frontend/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "나나치의 팰월드 세이브 에디터",
+        "width": 1280,
+        "height": 860,
+        "backgroundColor": "#1b2636"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.ico",
+      "icons/appicon.png"
+    ]
+  }
+}

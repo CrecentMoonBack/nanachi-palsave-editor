@@ -7,7 +7,7 @@
 #   applies to release archives too, which is why a downloaded release has no
 #   images until this is run.
 #
-#   The editor works fully without any of this. internal/icons reports the
+#   The editor works fully without any of this. src/icons.rs reports the
 #   directory as absent and the GUI falls back to Korean text names.
 #
 # Where the images come from:
@@ -36,7 +36,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 #   repo    scripts/fetch-icons.sh  -> <repo>/assets/icons
 #   release fetch-icons.sh          -> <folder with the exe>/assets/icons
 #
-# internal/icons looks beside the executable first, so in a release the icons
+# src/icons.rs looks beside the executable first, so in a release the icons
 # must land next to the exe. Deriving the destination as "one level up" is
 # right for the repo and wrong for a release — it would put them in the parent
 # of the release folder, where nothing looks for them, and the app would still

@@ -1,4 +1,6 @@
 build/bin
+/target
+src-tauri/gen
 node_modules
 frontend/dist
 

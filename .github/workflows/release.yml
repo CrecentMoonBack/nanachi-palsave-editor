@@ -26,10 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.23"
-          cache: true
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: actions/setup-node@v4
         with:
@@ -66,18 +63,17 @@ jobs:
           bash third_party/oodle/build.sh
           ls -la third_party/oodle/nanachi_ooz.dll
 
-      - name: Install Wails
-        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
-
       - name: Build
         shell: bash
         run: |
-          wails build
-          go build -o build/bin/palsave.exe ./cmd/palsave
+          (cd frontend && npm ci && npm run build)
+          cargo build --release --workspace
+          mkdir -p build/bin
+          cp target/release/NanachiPalSaveEditor.exe target/release/palsave.exe build/bin/
 
       - name: Test
         shell: bash
-        run: go test ./...
+        run: cargo test --release
 
       # The save fixtures are gitignored, so most tests skip here and a green
       # test run does not prove the DLL that was just built actually loads.
@@ -116,7 +112,7 @@ jobs:
           cp scripts/fetch-icons.bat "$DIR/"
 
           # Fail loudly rather than publish game artwork by accident.
-          if find "$DIR" -iname '*.webp' | grep -q .; then
+          if find "$DIR" -iname '*.webp' -o -iname '*.png' | grep -q .; then
             echo "::error::game artwork ended up in the package"
             exit 1
           fi
@@ -138,30 +134,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.ARCHIVE }}
-          body: |
-            ## 설치
-
-            1. 압축을 풀고 `NanachiPalSaveEditor.exe` 실행
-            2. `Level.sav` 를 고르면 같은 폴더의 `Players` 도 함께 읽습니다
-
-            `nanachi_ooz.dll` 이 exe 옆에 있어야 세이브를 열 수 있습니다.
-            압축을 통째로 풀면 그대로 맞습니다.
-
-            ### 팰 그림
-
-            팰·아이템 이미지는 게임 회사 저작물이라 배포판에 넣지 않습니다.
-            **없어도 전부 동작하며** 이름이 한글로 표시됩니다.
-
-            그림까지 원하면 압축 푼 폴더에서 **`fetch-icons.bat` 더블클릭** (한 번만):
-
-            - 설치할 것도, 명령어도 없습니다. 검은 창이 뜨고 "완료!" 가 나오면 끝.
-            - "Windows의 PC 보호" 경고 → **추가 정보** → **실행**.
-            - git 이 있으면 약 34MB, 없으면 자동으로 전체본(약 380MB)을 받아 그림만 꺼냅니다.
-            - 맥/리눅스거나 명령어가 편하면 `bash fetch-icons.sh` 도 됩니다.
-
-            `exe` 옆에 `assets/icons` 가 생기고 2,400여 장이 채워집니다.
-
-            ### 라이선스
-
-            GPL-3.0. 이 파일들의 소스는 같은 저장소의 `${{ github.ref_name }}`
-            태그에 있습니다. 자세한 third-party 내역은 `THIRD_PARTY.md` 참고.
+          # Notes are written per release in .github/release-notes.md.
+          body_path: .github/release-notes.md

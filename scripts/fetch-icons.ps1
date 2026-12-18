@@ -35,7 +35,7 @@ $ErrorActionPreference = 'Stop'
 
 # Destination mirrors the shell script: in the repo the icons go under the
 # project root (one level up from scripts/); in a release the script sits beside
-# the exe and the icons must land right next to it, where internal/icons looks.
+# the exe and the icons must land right next to it, where src/icons.rs looks.
 $scriptDir = $PSScriptRoot
 if (Test-Path (Join-Path $scriptDir '..\go.mod')) {
     $root = (Resolve-Path (Join-Path $scriptDir '..')).Path

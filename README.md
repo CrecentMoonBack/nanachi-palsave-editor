@@ -1,6 +1,6 @@
 # 나나치의 팰월드 세이브 에디터
 
-팰월드 데디케이티드 서버 세이브 에디터. Go + Wails 데스크탑 앱.
+팰월드 데디케이티드 서버 세이브 에디터. Rust + Tauri 데스크탑 앱.
 
 `Level.sav` 를 열어 플레이어를 고르고, 그 플레이어의 팰과 인벤토리를 보고
 수정한다. 저장할 때마다 자동으로 백업을 남긴다.
@@ -12,11 +12,13 @@
 
 ## 무엇을 하나
 
-- 팰 일괄 편집 — 종족별로 골라 레벨을 한 번에 변경
-- 팰 강화 정보 — 레벨, 응축 랭크, 패시브, 개체값(IV)
-- 인벤토리 — 아이템 검색(한글), 지급, 수량 지정
-- 한글 이름 내장 — 아이템 2,372개 / 팰 809개
-- 아이콘 표시 (선택) — 없으면 이름으로 폴백
+- 팰: 레벨, 응축, 개체값, 패시브, 액티브 스킬, 노동 적성을 고치고, 같은 종족은 한 번에 바꾼다. 팰 추가·복제·삭제, 다른 세이브에서 가져오기도 된다.
+- 한도 점검: 게임 한도를 벗어난 팰을 찾아 한도 안으로 맞춘다.
+- 인벤토리: 가지고 있지 않은 아이템도 한글로 검색해 넣는다. 무기와 방어구도 세이브에 견본이 없어도 만든다.
+- 플레이어: 레벨, 스테이터스, 유물, 기술 해금과 기술 포인트, 이름 변경, 삭제.
+- 서버 관리: 길드원과 마지막 접속일, 길드장 변경, 다른 길드로 옮기기, 세이브 진단, 월드 설정(WorldOption.sav).
+- 한글 이름은 게임 데이터에서 그대로 가져왔다. 아이템 2,390개, 팰 821개, 기술 588개.
+- 팰·아이템 그림은 선택. 상단 "아이콘" 버튼으로 설치된 게임에서 꺼내거나 내려받는다. 없으면 이름으로 보인다.
 
 ## 왜 만들었나
 
@@ -28,7 +30,7 @@
 객체 그래프를 해제하는 단계에서 재현성 있게 세그폴트가 났다. 파싱은 끝났는데
 종료할 때 죽으니 출력이 버퍼에 남은 채 사라졌다.
 
-Go로 옮기면 단일 실행 파일이 되고, 그 해제 문제 자체가 없다.
+Rust로 만들면 단일 실행 파일이 되고, 그 해제 문제 자체가 없다.
 
 ## 빠른 시작
 
@@ -46,7 +48,7 @@ bash scripts/setup.sh     # 의존성 확인, ooz 클론, DLL 빌드, npm instal
 bash build.sh             # 데스크탑 앱 + CLI
 ```
 
-필요한 것: Go 1.25+, [Wails v2](https://wails.io), Node 20+, MinGW-w64 g++.
+필요한 것: Rust (stable), Node 20+, MinGW-w64 g++ (코덱 DLL 빌드용), WebView2 런타임(윈도우 10/11 기본 탑재).
 
 `setup.sh --all` 을 쓰면 아이콘과 테스트용 세이브도 서버에서 받아온다(SSH 필요).
 둘 다 없어도 빌드와 실행에는 문제 없다.
@@ -70,13 +72,14 @@ palsave give      <Level.sav> -player <Players/UID.sav> -item <id> -count <n> [-
 ## 구조
 
 ```
-internal/oodle/     .sav 컨테이너. Oodle(Kraken) 압축·해제
-internal/gvas/      언리얼 GVAS 프로퍼티 트리 디코더/인코더
-internal/palsave/   팰월드 전용 RawData 코덱 + 타입 안전한 접근자
-internal/paldata/   내장 참조 데이터 (한글 이름, 아이콘 파일명)
-internal/icons/     로컬 아이콘 폴더 서빙 (선택)
-cmd/palsave/        CLI
-app.go              Wails 바인딩
+src/oodle.rs        .sav 컨테이너. Oodle(Kraken) 압축·해제 (nanachi_ooz.dll 동적 로드)
+src/gvas.rs         언리얼 GVAS 프로퍼티 트리 디코더/인코더
+src/palsave/        팰월드 전용 RawData 코덱 + 타입 안전한 접근자
+src/paldata.rs      내장 참조 데이터 (data/*.json: 한글 이름, 아이콘 파일명)
+src/icons.rs        로컬 아이콘 폴더 탐색 (선택)
+src/app.rs          GUI 명령 표면 (프론트엔드가 call(method, args) 로 호출)
+src/bin/palsave.rs  CLI
+src-tauri/          Tauri v2 셸 (창, 파일 대화상자, icons:// 스킴)
 frontend/           React + TypeScript
 ```
 

@@ -22,7 +22,7 @@ skip() { printf '    already present, skipping\n'; }
 
 step "checking tools"
 missing=0
-for t in go git g++ node npm; do
+for t in cargo git g++ node npm; do
     if command -v "$t" >/dev/null 2>&1; then
         printf '    %-6s %s\n' "$t" "$(command -v "$t")"
     else
@@ -30,12 +30,6 @@ for t in go git g++ node npm; do
         missing=1
     fi
 done
-if ! command -v wails >/dev/null 2>&1; then
-    printf '    %-6s \033[1;31mMISSING\033[0m  (go install github.com/wailsapp/wails/v2/cmd/wails@latest)\n' wails
-    missing=1
-else
-    printf '    %-6s %s\n' wails "$(command -v wails)"
-fi
 if [ "$missing" = 1 ]; then
     echo
     echo "install the missing tools first. g++ comes from MinGW-w64 on Windows."
@@ -75,9 +69,9 @@ else
     ( cd frontend && npm install )
 fi
 
-# main.go embeds frontend/dist, so Go cannot even compile until the frontend
-# has been built once. A fresh clone has no dist directory at all.
-step "frontend build (go:embed needs frontend/dist to exist)"
+# The GUI embeds frontend/dist at compile time, so it cannot compile until the
+# frontend has been built once. A fresh clone has no dist directory at all.
+step "frontend build (the GUI embeds frontend/dist)"
 if [ -f frontend/dist/index.html ]; then
     skip
 else
@@ -111,14 +105,12 @@ fi
 # --- verify ---------------------------------------------------------------
 
 step "building"
-go build ./...
-go vet ./...
-echo "    go build and vet clean"
+cargo build --workspace
+echo "    cargo build clean"
 
 step "tests"
-go test ./... 2>&1 | grep -v "no test files" || true
+cargo test || true
 
 step "done"
-echo "    bash build.sh          build the desktop app and CLI"
-echo "    wails dev              run with hot reload"
+echo "    bash build.sh          build the desktop app and CLI into build/bin"
 echo "    build/bin/palsave.exe  the CLI"

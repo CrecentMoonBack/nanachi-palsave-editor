@@ -19,6 +19,7 @@ import {
   OpenSave,
   PalSpecies,
   Pals,
+  iconUrl,
   PickSaveFile,
   Players,
   SaveToDisk,
@@ -58,8 +59,13 @@ import {
   SetPalAlpha,
   SetPalAwakening,
   Status,
-} from "../wailsjs/go/main/App";
-import { main } from "../wailsjs/go/models";
+  ClonePal,
+  RenamePlayer,
+  DeletePlayer,
+} from "./api";
+import { IconsDialog, IllegalDialog, ImportDialog, ServerTab, TechSection } from "./Server";
+import { ELEMENT_META, elementKey, Gauge, lookupElements, passiveTier } from "./Gauge";
+import { main } from "./models";
 
 type Tab = "pals" | "items" | "player";
 
@@ -103,7 +109,7 @@ const SOULS = [
  * common ancestor — the backdrop. The dialog then closes while the user is
  * only selecting a value, losing everything they had filled in.
  */
-function Modal({
+export function Modal({
   title,
   onClose,
   children,
@@ -146,7 +152,7 @@ function Modal({
 }
 
 /** Icons are optional: the folder may be absent, so every image falls back. */
-function Icon({ file, alt }: { file: string; alt: string }) {
+export function Icon({ file, alt }: { file: string; alt: string }) {
   const [failed, setFailed] = useState(false);
   if (!file || failed) {
     return <div className="icon placeholder">{alt.slice(0, 2)}</div>;
@@ -154,7 +160,7 @@ function Icon({ file, alt }: { file: string; alt: string }) {
   return (
     <img
       className="icon"
-      src={`/icons/${file}`}
+      src={iconUrl(file)}
       alt={alt}
       onError={() => setFailed(true)}
     />
@@ -167,11 +173,14 @@ export default function App() {
   const [players, setPlayers] = useState<main.PlayerInfo[]>([]);
   const [uid, setUid] = useState("");
   const [tab, setTab] = useState<Tab>("pals");
+  // The server-wide view (guilds, diagnosis, world options) instead of a player.
+  const [server, setServer] = useState(false);
+  const [iconsOpen, setIconsOpen] = useState(false);
   const [species, setSpecies] = useState<main.SpeciesSummary[]>([]);
   const [items, setItems] = useState<main.ItemInfo[]>([]);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [toast, setToast] = useState<{ msg: string; bad?: boolean } | null>(
+  const [toast, setToast] = useState<{ msg: string; bad?: boolean; id?: number } | null>(
     null,
   );
   const [theme, setTheme] = useState<Theme>(loadTheme);
@@ -181,7 +190,7 @@ export default function App() {
   }, [theme]);
 
   const say = useCallback((msg: string, bad?: boolean) => {
-    setToast({ msg, bad });
+    setToast({ msg, bad, id: Date.now() });
     setTimeout(() => setToast(null), 5000);
   }, []);
 
@@ -196,6 +205,7 @@ export default function App() {
       setBusy(true);
       const info = await OpenSave(path);
       setSave(info);
+      setServer(false);
       setDirty(false);
       const ps = await Players();
       setPlayers(ps);
@@ -217,6 +227,7 @@ export default function App() {
   }
 
   async function selectPlayer(id: string) {
+    setServer(false);
     setUid(id);
     setTab("pals");
     setBusy(true);
@@ -298,6 +309,13 @@ export default function App() {
         >
           {theme === "dark" ? "☀" : "☾"}
         </button>
+        <button
+          onClick={() => setIconsOpen(true)}
+          disabled={busy}
+          title="팰·아이템 그림 준비"
+        >
+          아이콘{status && !status.iconsOk ? " ●" : ""}
+        </button>
         <button onClick={pickAndOpen} disabled={busy}>
           세이브 열기
         </button>
@@ -306,11 +324,46 @@ export default function App() {
         </button>
       </div>
 
+      {iconsOpen && (
+        <IconsDialog
+          count={status?.iconCount ?? 0}
+          onClose={() => setIconsOpen(false)}
+          run={async (f) => {
+            setBusy(true);
+            try {
+              const n = await f();
+              if (n) say(`아이콘 ${n.toLocaleString()}개를 받았습니다. 열려 있던 목록은 다시 열면 그림이 나옵니다`);
+              setStatus(await Status());
+            } catch (e: any) {
+              say(String(e), true);
+            } finally {
+              setBusy(false);
+            }
+          }}
+          busy={busy}
+        />
+      )}
       {!save ? (
-        <Welcome status={status} onOpen={pickAndOpen} busy={busy} />
+        <Welcome
+          status={status}
+          onOpen={pickAndOpen}
+          busy={busy}
+        />
       ) : (
         <div className="body">
           <div className="sidebar">
+            <button
+              className={`player server-entry ${server ? "active" : ""}`}
+              onClick={() => {
+                setServer(true);
+                setUid("");
+              }}
+            >
+              <div className="player-head">
+                <div className="name">서버 관리</div>
+              </div>
+              <div className="meta">길드 · 진단 · 월드 설정</div>
+            </button>
             <div className="section-title">플레이어</div>
             {players.map((p) => (
               <button
@@ -318,17 +371,28 @@ export default function App() {
                 className={`player ${p.uid === uid ? "active" : ""}`}
                 onClick={() => selectPlayer(p.uid)}
               >
-                <div className="name">{p.name}</div>
+                <div className="player-head">
+                  <div className="name">{p.name}</div>
+                  <span className="lv-pill">Lv {p.level}</span>
+                </div>
                 <div className="meta">
-                  팰 {p.palCount} · Lv {p.level}
-                  {!p.hasSave && <span className="warn"> · 세이브 없음</span>}
+                  <span className="count-pill">팰 {p.palCount}</span>
+                  {!p.hasSave && <span className="warn">⚠ 세이브 없음</span>}
                 </div>
               </button>
             ))}
           </div>
 
           <div className="main">
-            {!selected ? (
+            {server ? (
+              <ServerTab
+                say={say}
+                onChanged={async () => {
+                  setDirty(true);
+                  setPlayers(await Players());
+                }}
+              />
+            ) : !selected ? (
               <div className="empty">
                 <img
                   src={nanachiIdle}
@@ -345,13 +409,16 @@ export default function App() {
                     className={`tab ${tab === "pals" ? "active" : ""}`}
                     onClick={() => setTab("pals")}
                   >
-                    팰 {species.reduce((n, s) => n + s.count, 0)}
+                    팰{" "}
+                    <span className="tab-count">
+                      {species.reduce((n, s) => n + s.count, 0)}
+                    </span>
                   </button>
                   <button
                     className={`tab ${tab === "items" ? "active" : ""}`}
                     onClick={() => setTab("items")}
                   >
-                    인벤토리 {items.length}
+                    인벤토리 <span className="tab-count">{items.length}</span>
                   </button>
                   <button
                     className={`tab ${tab === "player" ? "active" : ""}`}
@@ -376,6 +443,11 @@ export default function App() {
                   />
                 ) : tab === "player" ? (
                   <PlayerTab
+                    onRemoved={async () => {
+                      setDirty(true);
+                      setUid("");
+                      setPlayers(await Players());
+                    }}
                     uid={uid}
                     status={status}
                     busy={busy}
@@ -414,14 +486,26 @@ export default function App() {
       )}
 
       {toast && (
-        <div className={`toast ${toast.bad ? "error" : ""}`}>
-          <img
-            src={toast.bad ? nanachiError : nanachiSuccess}
-            alt=""
-            className="toast-mascot"
-            aria-hidden="true"
-          />
-          <span>{toast.msg}</span>
+        <div
+          key={toast.id}
+          className={`toast ${toast.bad ? "error" : ""}`}
+          role={toast.bad ? "alert" : "status"}
+          aria-live="polite"
+        >
+          <div className="toast-avatar-wrap">
+            <img
+              src={toast.bad ? nanachiError : nanachiSuccess}
+              alt=""
+              className="toast-mascot"
+              aria-hidden="true"
+            />
+          </div>
+          <div className="toast-body">
+            <span className="toast-icon" aria-hidden="true">
+              {toast.bad ? "⚠" : "✓"}
+            </span>
+            <span>{toast.msg}</span>
+          </div>
         </div>
       )}
     </div>
@@ -439,40 +523,43 @@ function Welcome({
 }) {
   return (
     <div className="welcome">
-      <img
-        src={nanachiIdle}
-        alt=""
-        className="welcome-mascot"
-        aria-hidden="true"
-      />
-      <h2>세이브 파일을 여세요</h2>
-      <p>
-        서버의 <code>Level.sav</code> 를 고르면 같은 폴더의 <code>Players</code>{" "}
-        안에 있는 플레이어 세이브도 함께 읽습니다. 인벤토리 정보가 거기 있어서
-        둘 다 필요합니다.
-      </p>
-      <button className="primary" onClick={onOpen} disabled={busy}>
-        Level.sav 선택
-      </button>
-      {status && (
-        <div className="statusline">
-          <span>
-            <span className={`dot ${status.codecOk ? "ok" : "bad"}`} />
-            {status.codecOk
-              ? "Oodle 코덱 정상"
-              : "코덱 없음 — 세이브를 열 수 없습니다"}
-          </span>
-          <span>
-            <span className={`dot ${status.iconsOk ? "ok" : "warn"}`} />
-            {status.iconsOk
-              ? `아이콘 ${status.iconCount.toLocaleString()}개`
-              : "아이콘 없음 (이름만 표시)"}
-          </span>
+      <div className="welcome-card">
+        <div className="welcome-mascot-wrap">
+          <img
+            src={nanachiIdle}
+            alt=""
+            className="welcome-mascot"
+            aria-hidden="true"
+          />
         </div>
-      )}
-      {status && !status.codecOk && status.codecError && (
-        <p style={{ color: "var(--danger)" }}>{status.codecError}</p>
-      )}
+        <h2>세이브 파일을 여세요</h2>
+        <p>
+          서버의 <code>Level.sav</code> 를 고르세요. 인벤토리는 같은 폴더의{" "}
+          <code>Players</code> 안 플레이어 세이브에 들어 있어서 그것도 함께 읽습니다.
+        </p>
+        <button className="primary" onClick={onOpen} disabled={busy}>
+          Level.sav 선택
+        </button>
+        {status && (
+          <div className="statusline">
+            <span className={`status-pill ${status.codecOk ? "ok" : "bad"}`}>
+              <span className={`dot ${status.codecOk ? "ok" : "bad"}`} />
+              {status.codecOk
+                ? "Oodle 코덱 정상"
+                : "코덱이 없어 세이브를 열 수 없습니다"}
+            </span>
+            <span className={`status-pill ${status.iconsOk ? "ok" : "warn"}`}>
+              <span className={`dot ${status.iconsOk ? "ok" : "warn"}`} />
+              {status.iconsOk
+                ? `아이콘 ${status.iconCount.toLocaleString()}개`
+                : "아이콘 없음 (이름만 표시)"}
+            </span>
+          </div>
+        )}
+        {status && !status.codecOk && status.codecError && (
+          <p style={{ color: "var(--danger)" }}>{status.codecError}</p>
+        )}
+      </div>
     </div>
   );
 }
@@ -485,9 +572,14 @@ const VIEWS: { id: PalView; label: string }[] = [
   { id: "base", label: "거점" },
 ];
 
+type SpeciesCard = main.SpeciesSummary & {
+  hasBoss: boolean;
+  hasAwakened: boolean;
+};
+
 /** Groups a list of pals into the species cards the grid draws. */
-function summarise(pals: main.PalInfo[]): main.SpeciesSummary[] {
-  const by = new Map<string, main.SpeciesSummary>();
+function summarise(pals: main.PalInfo[]): SpeciesCard[] {
+  const by = new Map<string, SpeciesCard>();
   for (const p of pals) {
     const s = by.get(p.speciesId);
     if (!s) {
@@ -498,12 +590,16 @@ function summarise(pals: main.PalInfo[]): main.SpeciesSummary[] {
         count: 1,
         minLevel: p.level,
         maxLevel: p.level,
-      } as main.SpeciesSummary);
+        hasBoss: p.isBoss,
+        hasAwakened: p.awakened,
+      } as SpeciesCard);
       continue;
     }
     s.count++;
     s.minLevel = Math.min(s.minLevel, p.level);
     s.maxLevel = Math.max(s.maxLevel, p.level);
+    if (p.isBoss) s.hasBoss = true;
+    if (p.awakened) s.hasAwakened = true;
   }
   return [...by.values()].sort((a, b) =>
     a.count !== b.count ? b.count - a.count : a.name.localeCompare(b.name),
@@ -542,9 +638,30 @@ function PalsTab({
   const [skillPresets, setSkillPresets] = useState<main.SkillPresetInfo[]>([]);
   const [managingSkills, setManagingSkills] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [importing, setImporting] = useState(false);
+  // Read-only static species -> elements table for card border & element badges.
+  const [elemMap, setElemMap] = useState<Record<string, string[]>>({});
   // Instance ids ticked for bulk work. A Set so toggling one row does not
   // rebuild an array of a few hundred entries.
   const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    let live = true;
+    SearchPals("")
+      .then((list) => {
+        if (!live) return;
+        const m: Record<string, string[]> = {};
+        for (const p of list) {
+          if (p.elements?.length) m[p.id.toLowerCase()] = p.elements;
+        }
+        setElemMap(m);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const loadPresets = useCallback(() => {
     Presets()
@@ -805,9 +922,22 @@ function PalsTab({
         >
           팰 추가
         </button>
+        <button onClick={() => setImporting(true)} title="다른 월드의 세이브에서 팰을 복사해 옵니다">
+          가져오기
+        </button>
+        <button onClick={() => setChecking(true)} title="게임이 정한 최대치를 넘은 팰을 찾아 고칩니다">
+          한도 점검
+        </button>
           </>
         )}
       </div>
+
+      {checking && (
+        <IllegalDialog uid={uid} onClose={() => setChecking(false)} say={say} onFixed={afterEdit} />
+      )}
+      {importing && (
+        <ImportDialog uid={uid} onClose={() => setImporting(false)} say={say} onDone={afterEdit} />
+      )}
 
       {adding && (
         <AddPalDialog
@@ -851,28 +981,55 @@ function PalsTab({
       ) : (
         <div className="split">
           <div className="grid">
-            {cards.map((s) => (
-              <button
-                key={s.speciesId}
-                className={`card ${s.speciesId === pick ? "active" : ""}`}
-                onClick={() => {
-                  setPick(s.speciesId);
-                  setEditing("");
-                  setSelected(new Set());
-                }}
-              >
-                <Icon file={s.icon} alt={s.name} />
-                <div className="info">
-                  <div className="title">{s.name}</div>
-                  <div className="sub">
-                    {s.count}마리 · Lv{" "}
-                    {s.minLevel === s.maxLevel
-                      ? s.minLevel
-                      : `${s.minLevel}–${s.maxLevel}`}
+            {cards.map((s) => {
+              const els = lookupElements(elemMap, s.speciesId);
+              const primary = elementKey(els[0]);
+              return (
+                <button
+                  key={s.speciesId}
+                  className={`card pal-card el-${primary} ${s.speciesId === pick ? "active" : ""}`}
+                  onClick={() => {
+                    setPick(s.speciesId);
+                    setEditing("");
+                    setSelected(new Set());
+                  }}
+                >
+                  <div className="icon-frame">
+                    <Icon file={s.icon} alt={s.name} />
+                    <span className="card-count-tag">×{s.count}</span>
                   </div>
-                </div>
-              </button>
-            ))}
+                  <div className="info">
+                    <div className="title">{s.name}</div>
+                    <div className="card-meta-row">
+                      <span
+                        className={`lv-pill ${s.hasAwakened ? "awakened" : ""}`}
+                      >
+                        Lv{" "}
+                        {s.minLevel === s.maxLevel
+                          ? s.minLevel
+                          : `${s.minLevel}–${s.maxLevel}`}
+                      </span>
+                      {els.map((el) => {
+                        const k = elementKey(el);
+                        const meta = ELEMENT_META[k];
+                        return meta ? (
+                          <span key={el} className={`el-tag el-${k}`}>
+                            <span aria-hidden="true">{meta.glyph}</span>
+                            {meta.label}
+                          </span>
+                        ) : null;
+                      })}
+                      {s.hasBoss && (
+                        <span className="badge alpha">◈ 알파</span>
+                      )}
+                      {s.hasAwakened && (
+                        <span className="badge awakened">✦ 각성</span>
+                      )}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           {pick && (
@@ -945,8 +1102,24 @@ function PalsTab({
                       {view === "base" && p.camp > 0 && (
                         <span className="camp">거점{p.camp}</span>
                       )}
-                      <span className="lv">Lv{p.level}</span>
-                      <span className="rank">{"★".repeat(p.rank - 1)}</span>
+                      <span
+                        className={`lv-pill ${p.awakened ? "awakened" : ""}`}
+                      >
+                        Lv{p.level}
+                      </span>
+                      {p.isBoss && (
+                        <span className="badge alpha" title="알파">
+                          ◈
+                        </span>
+                      )}
+                      {p.awakened && (
+                        <span className="badge awakened" title="각성">
+                          ✦
+                        </span>
+                      )}
+                      {p.rank > 1 && (
+                        <span className="rank">{"★".repeat(p.rank - 1)}</span>
+                      )}
                       <span className="passives">
                         {p.passives.length
                           ? p.passives.map((x) => x.name).join(" · ")
@@ -982,6 +1155,7 @@ function PalsTab({
                   }}
                   skillPresets={skillPresets}
                   onManageSkills={() => setManagingSkills(true)}
+                  elements={lookupElements(elemMap, editTargets[0].speciesId)}
                 />
               )}
             </aside>
@@ -1024,6 +1198,7 @@ function PalEditor({
   onMoved,
   skillPresets,
   onManageSkills,
+  elements,
 }: {
   targets: main.PalInfo[];
   status: main.Status | null;
@@ -1039,6 +1214,7 @@ function PalEditor({
   onMoved: () => Promise<void>;
   skillPresets: main.SkillPresetInfo[];
   onManageSkills: () => void;
+  elements: string[];
 }) {
   const pal = targets[0];
   const many = targets.length > 1;
@@ -1181,6 +1357,22 @@ function PalEditor({
     }
   }
 
+  // Copies of this one pal into the owner's palbox.
+  async function clone() {
+    const n = Number(prompt(`${pal.nickname || pal.name}를 몇 마리 복제할까요? (팰박스로)`, "1"));
+    if (!n || n < 1) return;
+    setBusy(true);
+    try {
+      await ClonePal(pal.instanceId, n);
+      say(`${pal.nickname || pal.name} ${n}마리 복제됨`);
+      await onChanged();
+    } catch (e: any) {
+      say(String(e), true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // Restore stored pals from the restoration storage back into the palbox.
   async function restore() {
     const label = many ? `선택한 ${targets.length}마리` : `${pal.nickname || pal.name}`;
@@ -1266,25 +1458,56 @@ function PalEditor({
   }
 
   const species = Array.from(new Set(targets.map((t) => t.name)));
+  const primaryEl = elementKey(elements[0]);
+  const friendPct = Math.round(
+    (Math.max(0, Math.min(friendship, maxFriendship)) / Math.max(1, maxFriendship)) *
+      100,
+  );
+  const litHearts = Math.round(
+    (Math.max(0, Math.min(friendship, maxFriendship)) / Math.max(1, maxFriendship)) *
+      5,
+  );
 
   // A stored pal is not in the world, so its stats cannot be edited in place —
   // it has to be restored first. The panel shows only that action.
   if (pal.location === "dps") {
     return (
       <div className="editor">
-        <div className="editor-head">
-          <Icon file={pal.icon} alt={pal.name} />
+        <div className={`editor-head el-${primaryEl}`}>
+          <div className="icon-frame">
+            <Icon file={pal.icon} alt={pal.name} />
+          </div>
           <div className="info">
             <div className="title">
               {many ? `${targets.length}마리 선택됨` : pal.nickname || pal.name}
+              {!many && (
+                <span className={`lv-pill ${pal.awakened ? "awakened" : ""}`}>
+                  Lv{pal.level}
+                </span>
+              )}
             </div>
             <div className="sub">
               {many
                 ? species.slice(0, 3).join(", ") +
                   (species.length > 3 ? ` 외 ${species.length - 3}종` : "")
                 : pal.name}
-              {!many && pal.isBoss && <span className="badge">알파</span>}
-              {!many && pal.awakened && <span className="badge">각성</span>}
+              {!many &&
+                elements.map((el) => {
+                  const k = elementKey(el);
+                  const meta = ELEMENT_META[k];
+                  return meta ? (
+                    <span key={el} className={`el-tag el-${k}`}>
+                      <span aria-hidden="true">{meta.glyph}</span>
+                      {meta.label}
+                    </span>
+                  ) : null;
+                })}
+              {!many && pal.isBoss && (
+                <span className="badge alpha">◈ 알파</span>
+              )}
+              {!many && pal.awakened && (
+                <span className="badge awakened">✦ 각성</span>
+              )}
             </div>
           </div>
         </div>
@@ -1300,19 +1523,39 @@ function PalEditor({
 
   return (
     <div className="editor">
-      <div className="editor-head">
-        <Icon file={pal.icon} alt={pal.name} />
+      <div className={`editor-head el-${primaryEl}`}>
+        <div className="icon-frame">
+          <Icon file={pal.icon} alt={pal.name} />
+        </div>
         <div className="info">
           <div className="title">
             {many ? `${targets.length}마리 선택됨` : pal.nickname || pal.name}
+            {!many && (
+              <span className={`lv-pill ${awakened ? "awakened" : ""}`}>
+                Lv{level}
+              </span>
+            )}
           </div>
           <div className="sub">
             {many
               ? species.slice(0, 3).join(", ") +
                 (species.length > 3 ? ` 외 ${species.length - 3}종` : "")
               : pal.name}
-            {!many && pal.isBoss && <span className="badge">알파</span>}
-            {!many && pal.awakened && <span className="badge">각성</span>}
+            {!many &&
+              elements.map((el) => {
+                const k = elementKey(el);
+                const meta = ELEMENT_META[k];
+                return meta ? (
+                  <span key={el} className={`el-tag el-${k}`}>
+                    <span aria-hidden="true">{meta.glyph}</span>
+                    {meta.label}
+                  </span>
+                ) : null;
+              })}
+            {!many && alpha && <span className="badge alpha">◈ 알파</span>}
+            {!many && awakened && (
+              <span className="badge awakened">✦ 각성</span>
+            )}
           </div>
         </div>
         <button className="ghost" onClick={maxAll} disabled={busy}>
@@ -1322,8 +1565,8 @@ function PalEditor({
 
       {many && (
         <div className="bulk-note">
-          체크한 항목만 선택한 {targets.length}마리에 적용됩니다. 값은 첫 번째
-          팰에서 가져왔습니다.
+          체크한 항목만 {targets.length}마리 모두에 적용됩니다. 처음 보이는 값은
+          첫 번째 팰의 값입니다.
         </div>
       )}
 
@@ -1355,6 +1598,7 @@ function PalEditor({
             }}
           />
         </div>
+        <Gauge value={level} max={maxLevel} tone="accent" label="레벨" />
       </div>
 
       <div className={`field-group ${many && !on.rank ? "off" : ""}`}>
@@ -1377,11 +1621,27 @@ function PalEditor({
               enable("rank");
             }}
           />
-          <span className="stars">
-            {"★".repeat(Math.max(0, rank - 1)) +
-              "☆".repeat(Math.max(0, maxRank - rank))}
+          <span
+            className="stars"
+            aria-label={`응축 별 ${Math.max(0, rank - 1)}/${Math.max(0, maxRank - 1)}`}
+          >
+            {Array.from({ length: Math.max(0, maxRank - 1) }, (_, i) => (
+              <span
+                key={i}
+                className={i < rank - 1 ? "star-lit" : "star-empty"}
+              >
+                {i < rank - 1 ? "★" : "☆"}
+              </span>
+            ))}
           </span>
         </div>
+        <Gauge
+          value={Math.max(0, rank - 1)}
+          max={Math.max(1, maxRank - 1)}
+          segments={Math.max(1, maxRank - 1)}
+          tone="accent"
+          label="응축"
+        />
       </div>
 
       <div className={`field-group ${many && !on.traits ? "off" : ""}`}>
@@ -1390,9 +1650,9 @@ function PalEditor({
           성별 · 알파 · 각성
         </div>
         <div className="hint">
-          알파는 종족 이름 앞에 붙는 표시일 뿐이라, 켜면 그 자리에서 알파가
-          됩니다. 몸집이 커지고 체력이 올라갑니다. 각성은 각성 결정을 준 것과
-          같은 상태로, 레벨이 금색이 되고 능력치가 오릅니다.
+          알파는 세이브에선 표시 하나라서 켜면 바로 알파가 됩니다. 몸집이 커지고
+          체력이 오릅니다. 각성은 각성 결정을 먹인 것과 같아서 레벨이 금색으로
+          바뀌고 능력치가 오릅니다.
         </div>
         <div className="field-row">
           <select
@@ -1406,7 +1666,7 @@ function PalEditor({
             <option value="Male">수컷</option>
             <option value="Female">암컷</option>
           </select>
-          <label className="check">
+          <label className={`check trait-alpha ${alpha ? "on" : ""}`}>
             <input
               type="checkbox"
               checked={alpha}
@@ -1415,9 +1675,9 @@ function PalEditor({
                 enable("traits");
               }}
             />{" "}
-            알파
+            <span aria-hidden="true">◈</span> 알파
           </label>
-          <label className="check">
+          <label className={`check trait-awakened ${awakened ? "on" : ""}`}>
             <input
               type="checkbox"
               checked={awakened}
@@ -1426,7 +1686,7 @@ function PalEditor({
                 enable("traits");
               }}
             />{" "}
-            각성
+            <span aria-hidden="true">✦</span> 각성
           </label>
         </div>
       </div>
@@ -1441,21 +1701,43 @@ function PalEditor({
           {maxTalent}이 최대입니다.
         </div>
         <div className="stat-grid">
-          {TALENTS.map((t) => (
-            <label key={t.prop} className="stat">
-              <span>{t.label}</span>
-              <input
-                type="number"
-                min={0}
-                max={maxTalent}
-                value={talents[t.prop]}
-                onChange={(e) => {
-                  setTalents({ ...talents, [t.prop]: Number(e.target.value) });
-                  enable("talents");
-                }}
-              />
-            </label>
-          ))}
+          {TALENTS.map((t) => {
+            const val = talents[t.prop] ?? 0;
+            return (
+              <label
+                key={t.prop}
+                className={`stat-card ${val >= maxTalent ? "is-max" : ""}`}
+              >
+                <div className="stat-top">
+                  <span>
+                    {t.label}
+                    {val >= maxTalent && (
+                      <span className="badge awakened">★</span>
+                    )}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={maxTalent}
+                    value={val}
+                    onChange={(e) => {
+                      setTalents({
+                        ...talents,
+                        [t.prop]: Number(e.target.value),
+                      });
+                      enable("talents");
+                    }}
+                  />
+                </div>
+                <Gauge
+                  value={val}
+                  max={maxTalent}
+                  tone="tier"
+                  label={t.label}
+                />
+              </label>
+            );
+          })}
         </div>
       </div>
 
@@ -1464,25 +1746,40 @@ function PalEditor({
           <Gate k="souls" />팰 영혼 <span className="range">0–{maxSoul}</span>
         </div>
         <div className="hint">
-          팰 영혼 아이템을 먹여 올리는 강화로, 항목마다 따로 쌓입니다. 개체값과
-          달리 게임 안에서도 올릴 수 있는 값입니다.
+          팰 영혼 아이템을 먹여 올리는 강화이고 항목마다 따로 쌓입니다. 개체값과
+          달리 게임 안에서도 올릴 수 있습니다.
         </div>
         <div className="stat-grid">
-          {SOULS.map((s) => (
-            <label key={s.prop} className="stat">
-              <span>{s.label}</span>
-              <input
-                type="number"
-                min={0}
-                max={maxSoul}
-                value={souls[s.prop]}
-                onChange={(e) => {
-                  setSouls({ ...souls, [s.prop]: Number(e.target.value) });
-                  enable("souls");
-                }}
-              />
-            </label>
-          ))}
+          {SOULS.map((s) => {
+            const val = souls[s.prop] ?? 0;
+            return (
+              <label
+                key={s.prop}
+                className={`stat-card ${val >= maxSoul ? "is-max" : ""}`}
+              >
+                <div className="stat-top">
+                  <span>{s.label}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={maxSoul}
+                    value={val}
+                    onChange={(e) => {
+                      setSouls({ ...souls, [s.prop]: Number(e.target.value) });
+                      enable("souls");
+                    }}
+                  />
+                </div>
+                <Gauge
+                  value={val}
+                  max={maxSoul}
+                  tone="soul"
+                  segments={4}
+                  label={s.label}
+                />
+              </label>
+            );
+          })}
         </div>
       </div>
 
@@ -1494,7 +1791,7 @@ function PalEditor({
         <div className="hint">
           함께 지낸 시간이 쌓이는 값으로, 게임에서는 하트 게이지로 보입니다.
           여기서는 저장된 원래 숫자를 그대로 다룹니다. 상한은{" "}
-          {maxFriendship.toLocaleString()} — 여기서 하트 게이지가 가득 찹니다.
+          {maxFriendship.toLocaleString()}이고, 이 값에서 하트 게이지가 꽉 찹니다.
         </div>
         <div className="field-row">
           <input
@@ -1507,7 +1804,28 @@ function PalEditor({
               enable("friendship");
             }}
           />
+          <span
+            className="hearts"
+            aria-label={`친밀도 하트 ${litHearts}/5 (${friendPct}%)`}
+          >
+            {Array.from({ length: 5 }, (_, i) => (
+              <span
+                key={i}
+                className={i < litHearts ? "heart-lit" : "heart-empty"}
+              >
+                {i < litHearts ? "♥" : "♡"}
+              </span>
+            ))}
+            <span className="heart-pct">{friendPct}%</span>
+          </span>
         </div>
+        <Gauge
+          value={friendship}
+          max={maxFriendship}
+          tone="heart"
+          segments={5}
+          label="신뢰도"
+        />
       </div>
 
       <div
@@ -1518,39 +1836,49 @@ function PalEditor({
           노동 적성 <span className="range">0–{maxWork}</span>
         </div>
         <div className="hint">
-          적성 향상서를 먹여 올리는 값입니다. 세이브에는{" "}
-          <b>책으로 더한 분량만</b>
-          기록되고, 종족이 원래 가진 적성은 따로입니다. 둘을 합치면 게임에서 몇
-          등급으로 보이는지는 아직 확인하지 못해서, 여기서는 각각 그대로
-          보여줍니다.
+          적성 향상서로 올린 값입니다. 세이브에는 <b>책으로 더한 만큼만</b>{" "}
+          저장되고, 종족이 원래 가진 적성은 따로 있습니다. 둘을 합쳐 게임에서 몇
+          등급으로 보이는지는 아직 확인하지 못해 두 값을 따로 보여 줍니다.
           {!workEditable &&
-            " 여러 종류의 팰을 함께 선택하면 노동 적성은 설정할 수 없습니다 — 같은 종류만 함께 설정하세요."}
+            " 여러 종류를 함께 고르면 노동 적성은 바꿀 수 없습니다. 같은 종류끼리 골라 주세요."}
         </div>
         <div className="work-grid">
           {(pal.work ?? []).map((w) => {
             const cur = work[w.id] ?? 0;
             const dim = cur === 0 && w.base === 0;
             return (
-              <label key={w.id} className={`work-row ${dim ? "dim" : ""}`}>
-                <span className="work-name">{w.name}</span>
-                <span className="work-base" title="종족이 원래 가진 적성">
-                  {w.base > 0 ? `기본 ${w.base}` : "—"}
-                </span>
-                <input
-                  type="number"
-                  min={w.base > 0 ? 1 : 0}
+              <label
+                key={w.id}
+                className={`work-row work-stacked ${dim ? "dim" : ""}`}
+              >
+                <div className="work-row-top">
+                  <span className="work-name">{w.name}</span>
+                  <span className="work-base" title="종족이 원래 가진 적성">
+                    {w.base > 0 ? `기본 ${w.base}` : "—"}
+                  </span>
+                  <input
+                    type="number"
+                    min={w.base > 0 ? 1 : 0}
+                    max={maxWork}
+                    value={cur}
+                    disabled={!workEditable}
+                    onChange={(e) => {
+                      // A job the species innately has cannot go to 0 — that broke
+                      // things in-game. A job it does not have stays allowed at 0;
+                      // forcing those to 1 causes its own trouble.
+                      const floor = w.base > 0 ? 1 : 0;
+                      const n = Number(e.target.value);
+                      setWork({ ...work, [w.id]: n < floor ? floor : n });
+                      enable("work");
+                    }}
+                  />
+                </div>
+                <Gauge
+                  value={Math.min(maxWork, cur + w.base)}
                   max={maxWork}
-                  value={cur}
-                  disabled={!workEditable}
-                  onChange={(e) => {
-                    // A job the species innately has cannot go to 0 — that broke
-                    // things in-game. A job it does not have stays allowed at 0;
-                    // forcing those to 1 causes its own trouble.
-                    const floor = w.base > 0 ? 1 : 0;
-                    const n = Number(e.target.value);
-                    setWork({ ...work, [w.id]: n < floor ? floor : n });
-                    enable("work");
-                  }}
+                  tone="work"
+                  segments={Math.min(maxWork, 5)}
+                  label={w.name}
                 />
               </label>
             );
@@ -1577,10 +1905,18 @@ function PalEditor({
         <div className="group-title">
           {many ? <Gate k="skills" /> : null}
           액티브 스킬 <span className="range">{skills.length}/3</span>
+          <span className="slot-pips" aria-hidden="true">
+            {Array.from({ length: 3 }, (_, i) => (
+              <span
+                key={i}
+                className={`slot-pip ${i < skills.length ? "filled" : ""}`}
+              />
+            ))}
+          </span>
         </div>
         <div className="hint">
-          팰이 장착하는 공격 기술입니다. 칩을 누르면 빠지고, 아래에서 검색해
-          고르면 추가됩니다. 스킬 열매로 붙이는 것과 같은 것이며, 최대 3개입니다.
+          팰이 장착하는 공격 기술로, 스킬 열매로 배우는 것과 같습니다. 최대 3개까지
+          장착합니다. 칩을 누르면 빠지고, 아래에서 검색해 고르면 들어갑니다.
         </div>
 
         <div className="preset-bar">
@@ -1591,7 +1927,7 @@ function PalEditor({
               key={p.name}
               className={`preset-use solo ${p.stale ? "stale" : ""}`}
               title={
-                (p.stale ? "알 수 없는 스킬이 들어 있습니다 — " : "") +
+                (p.stale ? "알 수 없는 스킬이 들어 있음 · " : "") +
                 p.skills.map((x) => x.name).join(", ")
               }
               disabled={p.stale}
@@ -1632,6 +1968,12 @@ function PalEditor({
           {many
             ? `선택한 ${targets.length}마리 복원 스토리지로`
             : "복원 스토리지로 보내기"}
+        </button>
+      )}
+
+      {!many && pal.location !== "dps" && (
+        <button className="move" onClick={clone} disabled={busy}>
+          복제
         </button>
       )}
 
@@ -1693,16 +2035,22 @@ function PassiveChooser({
     <>
       <div className="chips">
         {chosen.length === 0 && <span className="muted">없음</span>}
-        {chosen.map((p) => (
-          <button
-            key={p.id}
-            className={`chip rank${p.rank < 0 ? "neg" : p.rank}`}
-            title={p.desc || p.id}
-            onClick={() => onChange(chosen.filter((c) => c.id !== p.id))}
-          >
-            {p.name} <span className="x">×</span>
-          </button>
-        ))}
+        {chosen.map((p) => {
+          const tier = passiveTier(p);
+          return (
+            <button
+              key={p.id}
+              className={`chip ${tier.cls}`}
+              title={p.desc || p.id}
+              onClick={() => onChange(chosen.filter((c) => c.id !== p.id))}
+            >
+              <span className="tier-glyph" aria-hidden="true">
+                {tier.glyph}
+              </span>
+              {p.name} <span className="x">×</span>
+            </button>
+          );
+        })}
       </div>
 
       <input
@@ -1714,19 +2062,25 @@ function PassiveChooser({
 
       {results.length > 0 && (
         <div className="results">
-          {results.map((p) => (
-            <button
-              key={p.id}
-              className="result"
-              title={p.desc || p.id}
-              onClick={() => add(p)}
-            >
-              <span className={`chip rank${p.rank < 0 ? "neg" : p.rank}`}>
-                {p.name}
-              </span>
-              <span className="desc">{p.desc}</span>
-            </button>
-          ))}
+          {results.map((p) => {
+            const tier = passiveTier(p);
+            return (
+              <button
+                key={p.id}
+                className="result"
+                title={p.desc || p.id}
+                onClick={() => add(p)}
+              >
+                <span className={`chip ${tier.cls}`}>
+                  <span className="tier-glyph" aria-hidden="true">
+                    {tier.glyph}
+                  </span>
+                  {p.name}
+                </span>
+                <span className="desc">{p.desc}</span>
+              </button>
+            );
+          })}
         </div>
       )}
     </>
@@ -1783,16 +2137,25 @@ function SkillChooser({
     <>
       <div className="chips">
         {chosen.length === 0 && <span className="muted">없음</span>}
-        {chosen.map((s) => (
-          <button
-            key={s.id}
-            className={`chip elem-${(s.element || "none").toLowerCase()}`}
-            title={s.known ? label(s) : "알 수 없는 스킬"}
-            onClick={() => onChange(chosen.filter((c) => c.id !== s.id))}
-          >
-            {s.name} <span className="x">×</span>
-          </button>
-        ))}
+        {chosen.map((s) => {
+          const k = elementKey(s.element);
+          const meta = ELEMENT_META[k];
+          return (
+            <button
+              key={s.id}
+              className={`chip elem-${(s.element || "none").toLowerCase()}`}
+              title={s.known ? label(s) : "알 수 없는 스킬"}
+              onClick={() => onChange(chosen.filter((c) => c.id !== s.id))}
+            >
+              {meta && (
+                <span className="tier-glyph" aria-hidden="true">
+                  {meta.glyph}
+                </span>
+              )}
+              {s.name} <span className="x">×</span>
+            </button>
+          );
+        })}
       </div>
 
       <input
@@ -1804,24 +2167,35 @@ function SkillChooser({
 
       {results.length > 0 && (
         <div className="results">
-          {results.map((s) => (
-            <button
-              key={s.id}
-              className="result"
-              title={label(s)}
-              onClick={() => add(s)}
-            >
-              <span className={`chip elem-${(s.element || "none").toLowerCase()}`}>
-                {s.name}
-              </span>
-              <span className="desc">
-                {s.element}
-                {s.type ? ` · ${s.type}` : ""}
-                {s.power > 0 ? ` · 위력 ${s.power}` : ""}
-                {s.unique ? " · 고유기" : ""}
-              </span>
-            </button>
-          ))}
+          {results.map((s) => {
+            const k = elementKey(s.element);
+            const meta = ELEMENT_META[k];
+            return (
+              <button
+                key={s.id}
+                className="result"
+                title={label(s)}
+                onClick={() => add(s)}
+              >
+                <span
+                  className={`chip elem-${(s.element || "none").toLowerCase()}`}
+                >
+                  {meta && (
+                    <span className="tier-glyph" aria-hidden="true">
+                      {meta.glyph}
+                    </span>
+                  )}
+                  {s.name}
+                </span>
+                <span className="desc">
+                  {s.element}
+                  {s.type ? ` · ${s.type}` : ""}
+                  {s.power > 0 ? ` · 위력 ${s.power}` : ""}
+                  {s.unique ? " · 고유기" : ""}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
     </>
@@ -1855,6 +2229,14 @@ function PassivePicker({
         <span className="range">
           {chosen.length}/{max}
         </span>
+        <span className="slot-pips" aria-hidden="true">
+          {Array.from({ length: max }, (_, i) => (
+            <span
+              key={i}
+              className={`slot-pip ${i < chosen.length ? "filled" : ""}`}
+            />
+          ))}
+        </span>
       </div>
       <div className="hint">
         칩을 누르면 빠지고, 아래에서 검색해 고르면 추가됩니다. 이름 위에 잠깐
@@ -1869,7 +2251,7 @@ function PassivePicker({
             key={p.name}
             className={`preset-use solo ${p.stale ? "stale" : ""}`}
             title={
-              (p.stale ? "알 수 없는 패시브가 들어 있습니다 — " : "") +
+              (p.stale ? "알 수 없는 패시브가 들어 있음 · " : "") +
               p.passives.map((x) => x.name).join(", ")
             }
             disabled={p.stale}
@@ -2193,7 +2575,9 @@ function PlayerTab({
   setBusy,
   say,
   onChanged,
+  onRemoved,
 }: {
+  onRemoved: () => Promise<void>;
   uid: string;
   status: main.Status | null;
   busy: boolean;
@@ -2279,7 +2663,10 @@ function PlayerTab({
     <div className="editor wide">
       <div className="editor-head">
         <div className="info">
-          <div className="title">{detail.name}</div>
+          <div className="title">
+            {detail.name}
+            <span className="lv-pill">Lv{level}</span>
+          </div>
           <div className="sub">
             투자한 포인트 {spent} · 남은 포인트 {unused}
           </div>
@@ -2307,6 +2694,7 @@ function PlayerTab({
             onChange={(e) => setLevel(Number(e.target.value))}
           />
         </div>
+        <Gauge value={level} max={maxLevel} tone="accent" label="레벨" />
       </div>
 
       <div className="field-group">
@@ -2328,31 +2716,41 @@ function PlayerTab({
       <div className="field-group">
         <div className="group-title">스테이터스</div>
         <div className="hint">
-          레벨업으로 얻은 포인트를 넣은 값입니다.{" "}
-          <b>상한은 아직 확인하지 못했습니다</b> — 이 세이브에서 관측된 최대는
-          20입니다. 게임이 받아들이지 않는 값을 넣으면 되돌려지거나 무시될 수
-          있습니다.
+          레벨업 포인트를 투자한 값입니다.{" "}
+          <b>상한은 아직 확인하지 못했습니다.</b> 이 세이브에서 본 가장 큰 값은
+          20입니다. 게임이 받지 않는 값을 넣으면 되돌아가거나 무시될 수 있습니다.
         </div>
         <div className="work-grid">
-          {(detail.stats ?? []).map((s) => (
-            <label key={s.key} className="work-row">
-              <span
-                className="work-name"
-                title={s.known ? s.key : "알 수 없는 항목"}
-              >
-                {s.name}
-                {!s.known && <span className="badge warn">?</span>}
-              </span>
-              <input
-                type="number"
-                min={0}
-                value={stats[s.key] ?? 0}
-                onChange={(e) =>
-                  setStats({ ...stats, [s.key]: Number(e.target.value) })
-                }
-              />
-            </label>
-          ))}
+          {(detail.stats ?? []).map((s) => {
+            const val = stats[s.key] ?? 0;
+            return (
+              <label key={s.key} className="work-row work-stacked">
+                <div className="work-row-top">
+                  <span
+                    className="work-name"
+                    title={s.known ? s.key : "알 수 없는 항목"}
+                  >
+                    {s.name}
+                    {!s.known && <span className="badge warn">?</span>}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={val}
+                    onChange={(e) =>
+                      setStats({ ...stats, [s.key]: Number(e.target.value) })
+                    }
+                  />
+                </div>
+                <Gauge
+                  value={val}
+                  max={Math.max(20, val)}
+                  tone="accent"
+                  label={s.name}
+                />
+              </label>
+            );
+          })}
         </div>
       </div>
 
@@ -2360,30 +2758,41 @@ function PlayerTab({
         <div className="field-group">
           <div className="group-title">추가 스테이터스</div>
           <div className="hint">
-            일반 스테이터스와 별개로 쌓이는 값입니다. 관측된 최대는 40으로 위쪽
-            목록보다 훨씬 높아, 같은 척도가 아닙니다.{" "}
+            일반 스테이터스와 따로 쌓이는 값입니다. 이 세이브에서 본 가장 큰 값이
+            40으로 위 목록보다 훨씬 커서, 같은 척도가 아닙니다.{" "}
             <b>상한은 확인하지 못했습니다.</b>
           </div>
           <div className="work-grid">
-            {(detail.ex ?? []).map((s) => (
-              <label key={s.key} className="work-row">
-                <span
-                  className="work-name"
-                  title={s.known ? s.key : "알 수 없는 항목"}
-                >
-                  {s.name}
-                  {!s.known && <span className="badge warn">?</span>}
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  value={ex[s.key] ?? 0}
-                  onChange={(e) =>
-                    setEx({ ...ex, [s.key]: Number(e.target.value) })
-                  }
-                />
-              </label>
-            ))}
+            {(detail.ex ?? []).map((s) => {
+              const val = ex[s.key] ?? 0;
+              return (
+                <label key={s.key} className="work-row work-stacked">
+                  <div className="work-row-top">
+                    <span
+                      className="work-name"
+                      title={s.known ? s.key : "알 수 없는 항목"}
+                    >
+                      {s.name}
+                      {!s.known && <span className="badge warn">?</span>}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={val}
+                      onChange={(e) =>
+                        setEx({ ...ex, [s.key]: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+                  <Gauge
+                    value={val}
+                    max={Math.max(40, val)}
+                    tone="soul"
+                    label={s.name}
+                  />
+                </label>
+              );
+            })}
           </div>
         </div>
       )}
@@ -2394,38 +2803,49 @@ function PlayerTab({
           리프몽 상 같은 유물을 바친 개수입니다. <b>포획률</b>이 힘의 석상으로
           올리는 값입니다. 이 값들은 월드 세이브가 아니라 플레이어 세이브에 들어
           있어, 저장하면 그 파일도 함께 기록됩니다(백업도 따로 남습니다).
-          <b> 상한은 확인하지 못했습니다</b> — 이 세이브에서 관측된 최대는
+          <b> 상한은 확인하지 못했습니다.</b> 이 세이브에서 본 가장 큰 값은
           38입니다.
         </div>
         {relicErr ? (
           <div className="muted small">{relicErr}</div>
         ) : (
           <div className="work-grid">
-            {relics.map((r) => (
-              <label
-                key={r.key}
-                className={`work-row ${(relicVals[r.key] ?? 0) === 0 ? "dim" : ""}`}
-              >
-                <span
-                  className="work-name"
-                  title={r.known ? r.key : "알 수 없는 항목"}
+            {relics.map((r) => {
+              const val = relicVals[r.key] ?? 0;
+              return (
+                <label
+                  key={r.key}
+                  className={`work-row work-stacked ${val === 0 ? "dim" : ""}`}
                 >
-                  {r.name}
-                  {!r.known && <span className="badge warn">?</span>}
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  value={relicVals[r.key] ?? 0}
-                  onChange={(e) =>
-                    setRelicVals({
-                      ...relicVals,
-                      [r.key]: Number(e.target.value),
-                    })
-                  }
-                />
-              </label>
-            ))}
+                  <div className="work-row-top">
+                    <span
+                      className="work-name"
+                      title={r.known ? r.key : "알 수 없는 항목"}
+                    >
+                      {r.name}
+                      {!r.known && <span className="badge warn">?</span>}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={val}
+                      onChange={(e) =>
+                        setRelicVals({
+                          ...relicVals,
+                          [r.key]: Number(e.target.value),
+                        })
+                      }
+                    />
+                  </div>
+                  <Gauge
+                    value={val}
+                    max={Math.max(38, val)}
+                    tone="tech"
+                    label={r.name}
+                  />
+                </label>
+              );
+            })}
           </div>
         )}
       </div>
@@ -2433,6 +2853,44 @@ function PlayerTab({
       <button className="primary apply" onClick={apply} disabled={busy}>
         플레이어에 적용
       </button>
+
+      <TechSection uid={uid} say={say} onChanged={onChanged} />
+
+      <div className="field-group">
+        <div className="group-title">이름 · 삭제</div>
+        <div className="field-row">
+          <button
+            onClick={async () => {
+              const name = prompt("새 이름 (1~24자)", detail.name);
+              if (!name) return;
+              try {
+                await RenamePlayer(uid, name);
+                say(`이름을 ${name}(으)로 변경`);
+                await onRemoved();
+              } catch (e: any) {
+                say(String(e), true);
+              }
+            }}
+          >
+            이름 변경
+          </button>
+          <button
+            className="danger"
+            onClick={async () => {
+              if (!confirm(`${detail.name} 플레이어를 지울까요? 이 플레이어의 팰, 보관함, 길드 정보도 함께 지워집니다. 플레이어 세이브 파일은 저장할 때 .bak 으로 이름이 바뀌어 남습니다.`)) return;
+              try {
+                await DeletePlayer(uid);
+                say(`${detail.name} 삭제됨. 저장하면 파일에 반영됩니다`);
+                await onRemoved();
+              } catch (e: any) {
+                say(String(e), true);
+              }
+            }}
+          >
+            플레이어 삭제
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2651,9 +3109,9 @@ function ItemsTab({
           every item in the game, not just what is in the list below. That was
           not obvious when it looked like a filter over the grid. */}
       <div className="hint">
-        위 검색은 <b>가지고 있지 않은 아이템도</b> 찾습니다 — 고르고 <b>추가</b>
-        를 누르면 빈 칸에 새로 만들어 넣습니다. 아래 목록에서 칸을 <b>클릭</b>
-        하면 그 칸만 수량을 고칠 수 있습니다.
+        위 검색은 <b>가지고 있지 않은 아이템도</b> 찾습니다. 고른 뒤 추가를 누르면
+        빈 칸에 새로 넣습니다. 아래 목록에서 칸을 누르면 그 칸의 수량만 고칠 수
+        있습니다.
       </div>
 
       {view === "camp" && boxes.length === 0 ? (
@@ -2672,10 +3130,12 @@ function ItemsTab({
             {shown.map((it) => (
               <button
                 key={`${it.slot}-${it.itemId}`}
-                className={`card ${picked?.slot === it.slot ? "picked" : ""}`}
+                className={`card item-card ${picked?.slot === it.slot ? "picked" : ""}`}
                 onClick={() => setPicked(it)}
               >
-                <Icon file={it.icon} alt={it.name} />
+                <div className="icon-frame">
+                  <Icon file={it.icon} alt={it.name} />
+                </div>
                 <div className="info">
                   <div className="title">{it.name}</div>
                   <div className="sub">슬롯 {it.slot}</div>
@@ -2787,6 +3247,27 @@ function StackEditor({
  * existing record and replaces what it understands, which is what produces a
  * save the game accepts.
  */
+const PAL_PAGE = 40;
+const PAL_KINDS: [string, string][] = [
+  ["", "전체"],
+  ["pal", "일반"],
+  ["boss", "보스"],
+  ["predator", "포식자"],
+  ["gym", "체육관"],
+  ["npc", "NPC"],
+];
+const ELEMENTS: [string, string][] = [
+  ["Normal", "무"],
+  ["Fire", "화염"],
+  ["Water", "물"],
+  ["Leaf", "풀"],
+  ["Electricity", "번개"],
+  ["Ice", "얼음"],
+  ["Earth", "땅"],
+  ["Dark", "어둠"],
+  ["Dragon", "용"],
+];
+
 function AddPalDialog({
   uid,
   status,
@@ -2802,6 +3283,9 @@ function AddPalDialog({
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<main.PalChoice[]>([]);
+  const [kind, setKind] = useState("pal");
+  const [elem, setElem] = useState("");
+  const [page, setPage] = useState(0);
   const [chosen, setChosen] = useState<main.PalChoice | null>(null);
   const [level, setLevel] = useState(1);
   const [rank, setRank] = useState(1);
@@ -2809,6 +3293,7 @@ function AddPalDialog({
   const [talents, setTalents] = useState<Record<string, number>>({});
   const [alpha, setAlpha] = useState(false);
   const [gender, setGender] = useState("Male");
+  const [nickname, setNickname] = useState("");
   const [space, setSpace] = useState<number | null>(null);
   const [working, setWorking] = useState(false);
 
@@ -2830,6 +3315,13 @@ function AddPalDialog({
     };
   }, [query]);
 
+  const shown = results.filter(
+    (p) => (!kind || p.kind === kind) && (!elem || p.elements.includes(elem)),
+  );
+  const pages = Math.max(1, Math.ceil(shown.length / PAL_PAGE));
+  const at = Math.min(page, pages - 1);
+  useEffect(() => setPage(0), [query, kind, elem]);
+
   const room = space ?? 0;
   const tooMany = space !== null && count > room;
 
@@ -2838,7 +3330,7 @@ function AddPalDialog({
     setWorking(true);
     try {
       for (let i = 0; i < count; i++) {
-        await AddPal(uid, chosen.id, level, rank, talents, [], alpha, gender);
+        await AddPal(uid, chosen.id, level, rank, talents, [], alpha, gender, nickname);
       }
       say(`${chosen.name} ${count}마리를 팰박스에 넣었습니다`);
       await onAdded();
@@ -2866,26 +3358,85 @@ function AddPalDialog({
           onChange={(e) => setQuery(e.target.value)}
         />
 
-        <div className="pal-picker">
-          {results.length === 0 && (
-            <div className="empty">검색 결과가 없습니다.</div>
-          )}
-          {results.map((p) => (
+        <div className="chips">
+          {PAL_KINDS.map(([k, label]) => (
             <button
-              key={p.id}
-              className={`card ${chosen?.id === p.id ? "picked" : ""}`}
-              onClick={() => setChosen(p)}
+              key={k}
+              className={`chip ${kind === k ? "on" : ""}`}
+              onClick={() => setKind(k)}
             >
-              <Icon file={p.icon} alt={p.name} />
-              <div className="info">
-                <div className="title">{p.name}</div>
-                {/* Several entries share a Korean name — the tower bosses
-                      come as a trainer-and-pal pair per difficulty — so the
-                      game's own id is what tells them apart. */}
-                <div className="sub">{p.id}</div>
-              </div>
+              {label}
             </button>
           ))}
+        </div>
+        <div className="chips">
+          <button
+            className={`chip ${elem === "" ? "on" : ""}`}
+            onClick={() => setElem("")}
+          >
+            모든 속성
+          </button>
+          {ELEMENTS.map(([e, label]) => (
+            <button
+              key={e}
+              className={`chip elem-${e.toLowerCase()} ${elem === e ? "on" : "off"}`}
+              onClick={() => setElem(elem === e ? "" : e)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="pal-picker">
+          {shown.length === 0 && (
+            <div className="empty">검색 결과가 없습니다.</div>
+          )}
+          {shown.slice(at * PAL_PAGE, (at + 1) * PAL_PAGE).map((p) => {
+            const primary = elementKey(p.elements[0]);
+            return (
+              <button
+                key={p.id}
+                className={`card pal-card el-${primary} ${chosen?.id === p.id ? "picked" : ""}`}
+                onClick={() => setChosen(p)}
+              >
+                <div className="icon-frame">
+                  <Icon file={p.icon} alt={p.name} />
+                </div>
+                <div className="info">
+                  <div className="title">{p.name}</div>
+                  {/* Several entries share a Korean name — the tower bosses
+                        come as a trainer-and-pal pair per difficulty — so the
+                        game's own id is what tells them apart. */}
+                  <div className="sub">{p.partner || p.id}</div>
+                  {p.elements.length > 0 && (
+                    <div className="card-meta-row">
+                      {p.elements.map((el) => {
+                        const k = elementKey(el);
+                        const meta = ELEMENT_META[k];
+                        return meta ? (
+                          <span key={el} className={`el-tag el-${k}`}>
+                            <span aria-hidden="true">{meta.glyph}</span>
+                            {meta.label}
+                          </span>
+                        ) : null;
+                      })}
+                    </div>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        <div className="pager">
+          <button disabled={at === 0} onClick={() => setPage(at - 1)}>
+            ‹
+          </button>
+          <span>
+            {at + 1} / {pages} · {shown.length.toLocaleString()}개
+          </span>
+          <button disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>
+            ›
+          </button>
         </div>
 
         <div className="stat-grid">
@@ -2911,6 +3462,16 @@ function AddPalDialog({
               max={maxRank}
               value={rank}
               onChange={(e) => setRank(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            <span>별명</span>
+            <input
+              type="text"
+              maxLength={24}
+              placeholder="없음"
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
             />
           </label>
           <label>
